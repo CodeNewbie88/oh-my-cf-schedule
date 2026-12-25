@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "\u6211\u7684\u65e5\u7a0b",
+  "short_name": "\u6211\u7684\u65e5\u7a0b",
+  "description": "\u4e2a\u4eba\u4efb\u52a1\u4e0e\u65e5\u7a0b\u7ba1\u7406\u5de5\u5177",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f9fc",
+  "theme_color": "#3f6ff5",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

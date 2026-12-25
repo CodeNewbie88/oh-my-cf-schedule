@@ -1,0 +1,43 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "oh-my-cf-schedule",
+  "main": "worker/index.ts",
+  "preview_urls": false,
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  // Optional: places the Worker near Hong Kong (api.day.app's origin) to avoid 522 timeouts with public Bark.
+  // Change or remove if using a self-hosted Bark server in another region.
+  "placement": {
+    "region": "aws:ap-east-1"
+  },
+  // Routes scheduled Cron pushes through the placed Worker region above.
+  "services": [
+    {
+      "binding": "SELF",
+      "service": "oh-my-cf-schedule"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://<YOUR_TEAM_NAME>.cloudflareaccess.com",
+    "POLICY_AUD": "<YOUR_CLOUDFLARE_ACCESS_POLICY_AUD>",
+    "SITE_ORIGIN": "https://oh-my-cf-schedule.<YOUR_SUBDOMAIN>.workers.dev",
+    "APP_TIMEZONE": "Asia/Shanghai"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "oh-my-cf-schedule-db",
+      "database_id": "<YOUR_D1_DATABASE_ID>",
+      "migrations_dir": "drizzle"
+    }
+  ]
+}
