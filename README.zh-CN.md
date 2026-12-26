@@ -158,3 +158,9 @@ npx wrangler login
 ## 开源协议
 
 [MIT License](./LICENSE)
+
+---
+
+## 友情链接
+
+- [LINUX DO](https://linux.do/)
