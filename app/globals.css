@@ -80,7 +80,7 @@ button { color: inherit; }
 .view-switch button { min-width: 55px; padding: 7px 14px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
 .view-switch .active { color: var(--blue); background: #edf2ff; }
 .mobile-menu { display: none; border: 0; background: transparent; font-size: 20px; }
-.weekday-row { position: sticky; top: 0; z-index: 12; flex: 0 0 auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); height: 50px; align-items: center; border-bottom: 1px solid var(--line); background: #fff; color: #526072; font-size: 13px; }
+.weekday-row { position: relative; z-index: 2; flex: 0 0 auto; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); height: 50px; align-items: center; border-bottom: 1px solid var(--line); background: #fff; color: #526072; font-size: 13px; }
 .weekday-row div { padding-left: 13px; }
 .month-board { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .month-canvas { position: relative; flex: 1 0 auto; min-height: 0; display: grid; }

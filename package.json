@@ -1,6 +1,6 @@
 {
   "name": "oh-my-cf-schedule",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Free, private personal task & schedule calendar on Cloudflare Workers + D1 + Zero Trust Access + iPhone Bark push notifications, with bilingual UI and AI-Agent zero-code deployment.",
   "license": "MIT",
