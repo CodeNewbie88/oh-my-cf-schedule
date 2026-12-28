@@ -2,7 +2,7 @@
 
 **English** | [简体中文](./README.zh-CN.md)
 
-A free, private, zero-server personal task & schedule calendar built for **Cloudflare Workers + D1 + Zero Trust Access**, featuring **intuitive drag-and-drop scheduling**, **iPhone Bark scheduled push reminders**, **Chinese / English bilingual UI**, and **AI-Agent zero-code deployment**.
+A free, private, zero-server personal task & schedule calendar built for **Cloudflare Workers + D1 + Zero Trust Access**, featuring **intuitive drag-and-drop scheduling**, **custom cloud-synced frosted-glass wallpapers**, **iPhone Bark scheduled push reminders**, **Chinese / English bilingual UI**, and **AI-Agent zero-code deployment**.
 
 ![oh-my-cf-schedule English UI Preview](./docs/images/preview-en.png)
 
@@ -78,9 +78,15 @@ npx wrangler login
 - **Drag Across Cells to Create**: Drag directly across empty calendar dates to create a new single-day or multi-day task with dates pre-filled.
 - **Drag Vertically to Reorder**: Reorder multiple tasks within the same day by dragging them up or down to reflect your priority.
 - **Quick Context Actions**: Right-click (desktop) or long-press (mobile) any task to mark complete, hide/restore, edit, delete, or reactivate overdue tasks.
-- **Month / Week / Day Views + Mobile PWA**: Switch views cleanly on desktop or install to your iPhone/Android Home Screen via "Add to Home Screen".
+- **Polished Desktop & Mobile UX**: Current-week top-right weekday badges (`Mon`–`Sun` / `周一`–`周日`) for instant orientation, sticky weekday header, macOS-style auto-hiding overlay scrollbars, Month / Week / Day views, and mobile PWA support ("Add to Home Screen").
 
-### 2. iPhone Bark Scheduled Push Reminders
+### 2. Custom Cloud-Synced Wallpaper (Full-Screen Glass & Calendar-Only)
+
+- **One-Click Upload & Cloud Sync (Zero R2 Setup)**: Click the wallpaper icon next to the language toggle in the top bar (or drag & drop any JPG / PNG / WebP image). Images are automatically compressed client-side to crisp WebP (`<= 1920px`) and stored directly in your existing Cloudflare D1 database, syncing automatically across desktop and iPhone PWA with immutable browser caching.
+- **Full-Screen Frosted Glass or Calendar-Only Mode**: Switch live between **Full Glass** (wallpaper flows seamlessly behind the translucent frosted sidebar, top bar, and calendar) and **Calendar Only** (keeps sidebar and header crisp solid).
+- **Live Opacity & Blur Sliders**: Fine-tune wallpaper opacity (`5%`–`100%`) and background blur (`0px`–`20px`) with instant 60fps preview on your actual calendar while keeping date numbers and colored task bars sharp and legible, plus one-click reset to default white.
+
+### 3. iPhone Bark Scheduled Push Reminders
 
 - **Independent Daily & Tomorrow Schedules**: Built-in Cloudflare Workers Cron Trigger (`*/5 * * * *`) sends **Daily Task Reminders** (e.g. `08:30`) and **Tomorrow Previews** (e.g. `21:30`) directly to your iPhone via [Bark](https://github.com/Finb/Bark).
 - **Silent When Empty & Time-Sensitive Delivery**: Only pushes visible, incomplete tasks scheduled for that day, staying quiet when your schedule is clear. Notifications arrive as iOS Time-Sensitive alerts.
@@ -88,7 +94,7 @@ npx wrangler login
 - **One-Click Test Push**: Verify delivery right from the sidebar's Bark Push panel after setting your `BARK_DEVICE_KEY` secret.
 - **Anti-522 Routing Built In**: Uses Cloudflare Workers regional placement (`aws:ap-east-1`) plus a `SELF` Service Binding for Cron Triggers and automatic 4x fast retry to prevent common `HTTP 522` timeouts against public `api.day.app` — and also supports self-hosted `bark-server` via `BARK_SERVER_URL`.
 
-### 3. $0/Month Private Cloud on Cloudflare Free Tier
+### 4. $0/Month Private Cloud on Cloudflare Free Tier
 
 - **Zero Server Cost**: Runs entirely on Cloudflare Workers, D1 (SQLite), and Cron Triggers within the Free Tier — no VPS or database subscription.
 - **Private by Default (Cloudflare Zero Trust Access)**: Protects the calendar behind email One-Time PIN (OTP) verification (up to 30-day session) plus Worker-side RS256 JWKS JWT verification (`worker/access-auth.ts`). Public preview URLs are disabled (`preview_urls: false`).
@@ -114,7 +120,7 @@ npx wrangler login
 | Resource | Used by this app | Cloudflare Free Tier Limit |
 | --- | --- | --- |
 | Workers | 1 | 100 |
-| D1 Database | 1 (2 small tables) | 10 databases / 5 GB total |
+| D1 Database | 1 (3 small tables) | 10 databases / 5 GB total |
 | Cron Triggers | 1 (`*/5 * * * *`) | 5 per account |
 | Daily Requests | ~288 cron + personal clicks | 100,000 / day |
 | Zero Trust Access | 1 self-hosted app (1 user) | Up to 50 users free |

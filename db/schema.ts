@@ -31,3 +31,13 @@ export const userSettings = sqliteTable("user_settings", {
   lastTomorrowPushDate: text("last_tomorrow_push_date"),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const userWallpaper = sqliteTable("user_wallpaper", {
+  id: integer("id").primaryKey(),
+  imageData: text("image_data"),
+  mimeType: text("mime_type"),
+  opacity: integer("opacity").notNull().default(35),
+  blur: integer("blur").notNull().default(0),
+  scope: text("scope").notNull().default("full"),
+  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});

@@ -30,3 +30,15 @@ CREATE TABLE IF NOT EXISTS `user_settings` (
 );
 --> statement-breakpoint
 INSERT OR IGNORE INTO `user_settings` (`id`) VALUES (1);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `user_wallpaper` (
+	`id` integer PRIMARY KEY NOT NULL,
+	`image_data` text,
+	`mime_type` text,
+	`opacity` integer DEFAULT 35 NOT NULL,
+	`blur` integer DEFAULT 0 NOT NULL,
+	`scope` text DEFAULT 'full' NOT NULL,
+	`updated_at` text DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+--> statement-breakpoint
+INSERT OR IGNORE INTO `user_wallpaper` (`id`) VALUES (1);

@@ -8,9 +8,73 @@ type Draft = Pick<CalendarTask, "title" | "notes" | "startDate" | "endDate" | "s
 type MenuState = { task: CalendarTask; x: number; y: number } | null;
 type Segment = { task: CalendarTask; row: number; start: number; end: number; lane: number };
 type OverviewTarget = "today" | "tomorrow";
+type WallpaperScope = "full" | "calendar";
+type WallpaperState = {
+  hasImage: boolean;
+  imageUrl: string | null;
+  opacity: number;
+  blur: number;
+  scope: WallpaperScope;
+};
 type Dict = (typeof MESSAGES)[Locale];
 
 const LOCALE_STORAGE_KEY = "oh-my-cf-schedule:locale";
+const defaultWallpaper: WallpaperState = { hasImage: false, imageUrl: null, opacity: 35, blur: 0, scope: "full" };
+
+async function compressWallpaperFile(file: File): Promise<{ imageBase64: string; mimeType: string; dataUrl: string }> {
+  const bitmap = typeof createImageBitmap === "function"
+    ? await createImageBitmap(file)
+    : await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Image decode failed")); };
+      img.src = url;
+    });
+
+  const srcWidth = "width" in bitmap ? bitmap.width : 0;
+  const srcHeight = "height" in bitmap ? bitmap.height : 0;
+  if (!srcWidth || !srcHeight) throw new Error("Invalid image dimensions");
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable");
+
+  const attempts: Array<{ maxEdge: number; quality: number }> = [
+    { maxEdge: 1920, quality: 0.86 },
+    { maxEdge: 1920, quality: 0.76 },
+    { maxEdge: 1920, quality: 0.66 },
+    { maxEdge: 1600, quality: 0.72 },
+    { maxEdge: 1600, quality: 0.58 },
+    { maxEdge: 1280, quality: 0.6 },
+  ];
+
+  const probe = canvas.toDataURL("image/webp");
+  const targetMime = probe.startsWith("data:image/webp") ? "image/webp" : "image/jpeg";
+  let lastDataUrl = "";
+
+  for (const { maxEdge, quality } of attempts) {
+    const scale = Math.min(1, maxEdge / Math.max(srcWidth, srcHeight));
+    const width = Math.max(1, Math.round(srcWidth * scale));
+    const height = Math.max(1, Math.round(srcHeight * scale));
+    canvas.width = width;
+    canvas.height = height;
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL(targetMime, quality);
+    lastDataUrl = dataUrl;
+    const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (base64.length <= 900_000) {
+      if ("close" in bitmap && typeof bitmap.close === "function") bitmap.close();
+      return { imageBase64: base64, mimeType: targetMime, dataUrl };
+    }
+  }
+
+  if ("close" in bitmap && typeof bitmap.close === "function") bitmap.close();
+  const fallbackBase64 = lastDataUrl.slice(lastDataUrl.indexOf(",") + 1);
+  if (fallbackBase64.length > 1_350_000) throw new Error("Image too large after compression");
+  return { imageBase64: fallbackBase64, mimeType: targetMime, dataUrl: lastDataUrl };
+}
 const HOURS = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0"));
 const MINUTES = Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, "0"));
 const defaults: CalendarSettings = {
@@ -95,7 +159,11 @@ export default function CalendarApp() {
   const [loading, setLoading] = useState(true);
   const [testingPush, setTestingPush] = useState(false);
   const [notice, setNotice] = useState<{ message: string } | null>(null);
+  const [wallpaper, setWallpaper] = useState<WallpaperState>(defaultWallpaper);
+  const [wallpaperOpen, setWallpaperOpen] = useState(false);
+  const [wallpaperBusy, setWallpaperBusy] = useState(false);
   const [boardScrollEl, setBoardScrollEl] = useState<HTMLDivElement | null>(null);
+  const wallpaperTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
   const locale: Locale = settings.locale;
@@ -156,6 +224,37 @@ export default function CalendarApp() {
       });
     }).catch(() => setNotice({ message: MESSAGES[detectBrowserLocale()].toastInitFallback }))
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/wallpaper").then(async response => {
+      if (!response.ok) return;
+      const data = await response.json() as Partial<WallpaperState>;
+      setWallpaper({
+        hasImage: Boolean(data.hasImage && data.imageUrl),
+        imageUrl: data.imageUrl ?? null,
+        opacity: typeof data.opacity === "number" ? data.opacity : 35,
+        blur: typeof data.blur === "number" ? data.blur : 0,
+        scope: data.scope === "calendar" ? "calendar" : "full",
+      });
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!wallpaperOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setWallpaperOpen(false); };
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".wallpaper-popover") || target?.closest(".wallpaper-trigger")) return;
+      setWallpaperOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("mousedown", onDown); };
+  }, [wallpaperOpen]);
+
+  useEffect(() => () => {
+    if (wallpaperTimerRef.current) clearTimeout(wallpaperTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -269,6 +368,84 @@ export default function CalendarApp() {
   function toggleLocale() {
     const nextLocale: Locale = locale === "zh" ? "en" : "zh";
     void updateSettings({ ...settings, locale: nextLocale });
+  }
+
+  function updateWallpaperSettings(patch: Partial<Pick<WallpaperState, "opacity" | "blur" | "scope">>, immediate = false) {
+    setWallpaper(current => {
+      const next = { ...current, ...patch };
+      const sync = async () => {
+        try {
+          await fetch("/api/wallpaper", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ opacity: next.opacity, blur: next.blur, scope: next.scope }),
+          });
+        } catch {
+          showNotice(t.toastWallpaperFailed);
+        }
+      };
+      if (wallpaperTimerRef.current) clearTimeout(wallpaperTimerRef.current);
+      if (immediate) void sync();
+      else wallpaperTimerRef.current = setTimeout(() => { void sync(); }, 280);
+      return next;
+    });
+  }
+
+  async function uploadWallpaper(file: File) {
+    if (!file.type.startsWith("image/")) {
+      showNotice(t.toastWallpaperInvalid);
+      return;
+    }
+    if (wallpaperBusy) return;
+    setWallpaperBusy(true);
+    const previous = wallpaper;
+    try {
+      const { imageBase64, mimeType, dataUrl } = await compressWallpaperFile(file);
+      setWallpaper(current => ({ ...current, hasImage: true, imageUrl: dataUrl }));
+      const response = await fetch("/api/wallpaper", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64,
+          mimeType,
+          opacity: wallpaper.opacity,
+          blur: wallpaper.blur,
+          scope: wallpaper.scope,
+        }),
+      });
+      const data = await response.json() as Partial<WallpaperState> & { error?: string };
+      if (!response.ok) throw new Error(data.error || t.toastWallpaperFailed);
+      setWallpaper({
+        hasImage: Boolean(data.hasImage && data.imageUrl),
+        imageUrl: data.imageUrl ?? dataUrl,
+        opacity: typeof data.opacity === "number" ? data.opacity : wallpaper.opacity,
+        blur: typeof data.blur === "number" ? data.blur : wallpaper.blur,
+        scope: data.scope === "calendar" ? "calendar" : "full",
+      });
+      showNotice(t.toastWallpaperSaved);
+    } catch (error) {
+      setWallpaper(previous);
+      showNotice(error instanceof Error ? error.message : t.toastWallpaperFailed);
+    } finally {
+      setWallpaperBusy(false);
+    }
+  }
+
+  async function resetWallpaper() {
+    if (wallpaperBusy) return;
+    setWallpaperBusy(true);
+    const previous = wallpaper;
+    setWallpaper(defaultWallpaper);
+    try {
+      const response = await fetch("/api/wallpaper", { method: "DELETE" });
+      if (!response.ok) throw new Error(t.toastWallpaperFailed);
+      showNotice(t.toastWallpaperReset);
+    } catch (error) {
+      setWallpaper(previous);
+      showNotice(error instanceof Error ? error.message : t.toastWallpaperFailed);
+    } finally {
+      setWallpaperBusy(false);
+    }
   }
 
   async function testPush() {
@@ -446,16 +623,39 @@ export default function CalendarApp() {
       ? formatFullDate(focusDate, locale)
       : `${formatFullDate(mondayOf(focusDate), locale)} – ${formatFullDate(addDays(mondayOf(focusDate), 6), locale)}`;
 
+  const wallpaperActive = Boolean(wallpaper.hasImage && wallpaper.imageUrl);
+  const wallpaperStyle = wallpaperActive ? {
+    "--wp-url": `url("${wallpaper.imageUrl}")`,
+    "--wp-opacity": String(wallpaper.opacity / 100),
+    "--wp-blur": `${wallpaper.blur}px`,
+  } as CSSProperties : undefined;
+
   return (
-    <main className="app-shell">
+    <main className={`app-shell ${wallpaperActive ? `has-wallpaper wallpaper-${wallpaper.scope}` : ""}`}>
+      {wallpaperActive && wallpaper.scope === "full" && <div className="wallpaper-layer wallpaper-layer-full" style={wallpaperStyle} aria-hidden="true" />}
       <Sidebar cursor={cursor} today={today} locale={locale} t={t} settings={settings} cells={cells} open={sidebarOpen} testingPush={testingPush} onClose={() => setSidebarOpen(false)} onPick={key => { setFocusDate(key); setCursor(monthStart(key)); setSidebarOpen(false); }} onMove={amount => setCursor(monthShift(cursor, amount))} onSettings={updateSettings} onHidden={() => setHiddenOpen(true)} onTestPush={testPush} />
       <section className="calendar-area">
+        {wallpaperActive && wallpaper.scope === "calendar" && <div className="wallpaper-layer wallpaper-layer-calendar" style={wallpaperStyle} aria-hidden="true" />}
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label={t.openMenu}>☰</button>
           <button className="today-button" onClick={goToday}>{t.today}</button>
           <div className="month-nav"><button onClick={() => move(-1)} aria-label={t.prev}>‹</button><button onClick={() => move(1)} aria-label={t.next}>›</button></div>
           <h1>{headerLabel}</h1>
           <div className="topbar-right">
+            <button
+              type="button"
+              className={`wallpaper-trigger ${wallpaperActive ? "active" : ""} ${wallpaperOpen ? "open" : ""}`}
+              onClick={() => setWallpaperOpen(open => !open)}
+              aria-label={t.wallpaperButton}
+              title={t.wallpaperButton}
+              aria-expanded={wallpaperOpen}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <circle cx="8.5" cy="9.5" r="1.5" />
+                <path d="M21 15l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" />
+              </svg>
+            </button>
             <button type="button" className="lang-toggle" onClick={toggleLocale} aria-label={t.switchLangLabel} title={t.switchLangLabel}>{t.switchLangShort}</button>
             <div className="view-switch" aria-label={t.calendarView}>{(["day", "week", "month"] as ViewMode[]).map(mode => <button key={mode} className={view === mode ? "active" : ""} onClick={() => setView(mode)}>{mode === "day" ? t.viewDay : mode === "week" ? t.viewWeek : t.viewMonth}</button>)}</div>
           </div>
@@ -466,6 +666,8 @@ export default function CalendarApp() {
         <button className="tomorrow-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("tomorrow"); }} aria-label={t.tomorrowForecast} title={t.tomorrowForecast}><span className="forecast-icon" aria-hidden="true">☀</span></button>
         <button className="add-button" onClick={() => setDraft(newDraft(focusDate, focusDate, tasks))} aria-label={t.createTask}>＋</button>
       </section>
+
+      {wallpaperOpen && <WallpaperPopover wallpaper={wallpaper} busy={wallpaperBusy} t={t} onClose={() => setWallpaperOpen(false)} onUpload={uploadWallpaper} onChange={updateWallpaperSettings} onReset={resetWallpaper} />}
 
       {detailTask && <TaskDetailModal task={detailTask} today={today} locale={locale} t={t} onClose={closeDetail} onEdit={() => { setDraft({ ...detailTask }); setDetailTask(null); }} />}
       {draft && <TaskModal draft={draft} t={t} onChange={setDraft} onClose={closeDraft} onSave={saveDraft} onDelete={draft.id ? () => { const task = tasks.find(item => item.id === draft.id); if (task) deleteTask(task); } : undefined} />}
@@ -484,6 +686,97 @@ export default function CalendarApp() {
       {notice && <div className="toast" onClick={() => setNotice(null)}>{notice.message}</div>}
     </main>
   );
+}
+
+function WallpaperPopover({ wallpaper, busy, t, onClose, onUpload, onChange, onReset }: {
+  wallpaper: WallpaperState;
+  busy: boolean;
+  t: Dict;
+  onClose: () => void;
+  onUpload: (file: File) => void;
+  onChange: (patch: Partial<Pick<WallpaperState, "opacity" | "blur" | "scope">>, immediate?: boolean) => void;
+  onReset: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  function pickFile(file: File | undefined) {
+    if (file) onUpload(file);
+  }
+
+  return <section className="wallpaper-popover" role="dialog" aria-label={t.wallpaperTitle}>
+    <div className="wallpaper-head">
+      <strong>{t.wallpaperTitle}</strong>
+      <button type="button" onClick={onClose} aria-label={t.close}>×</button>
+    </div>
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/*"
+      className="sr-only"
+      onChange={event => {
+        pickFile(event.target.files?.[0]);
+        event.target.value = "";
+      }}
+    />
+    <div
+      className={`wallpaper-dropzone ${wallpaper.hasImage ? "has-image" : ""} ${dragOver ? "drag-over" : ""}`}
+      onClick={() => !busy && inputRef.current?.click()}
+      onDragOver={event => { event.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={event => {
+        event.preventDefault();
+        setDragOver(false);
+        pickFile(event.dataTransfer.files?.[0]);
+      }}
+    >
+      {wallpaper.hasImage && wallpaper.imageUrl ? (
+        <div
+          className="wallpaper-thumb"
+          style={{
+            backgroundImage: `url("${wallpaper.imageUrl}")`,
+            opacity: wallpaper.opacity / 100,
+            filter: `blur(${Math.round(wallpaper.blur / 2)}px)`,
+          }}
+        />
+      ) : (
+        <div className="wallpaper-empty">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <circle cx="8.5" cy="9.5" r="1.5" />
+            <path d="M21 15l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" />
+          </svg>
+          <span>{t.wallpaperDropHint}</span>
+        </div>
+      )}
+    </div>
+    <div className="wallpaper-actions">
+      <button type="button" className="primary" disabled={busy} onClick={() => inputRef.current?.click()}>
+        {busy ? t.wallpaperUploading : wallpaper.hasImage ? t.wallpaperReplace : t.wallpaperUpload}
+      </button>
+      {wallpaper.hasImage && (
+        <button type="button" disabled={busy} onClick={onReset}>{t.wallpaperReset}</button>
+      )}
+    </div>
+    <div className={`wallpaper-controls ${wallpaper.hasImage ? "" : "disabled"}`}>
+      <div className="wallpaper-control-row">
+        <span>{t.wallpaperScope}</span>
+        <div className="wallpaper-scope-switch">
+          <button type="button" className={wallpaper.scope === "full" ? "active" : ""} disabled={!wallpaper.hasImage} onClick={() => onChange({ scope: "full" }, true)}>{t.wallpaperScopeFull}</button>
+          <button type="button" className={wallpaper.scope === "calendar" ? "active" : ""} disabled={!wallpaper.hasImage} onClick={() => onChange({ scope: "calendar" }, true)}>{t.wallpaperScopeCalendar}</button>
+        </div>
+      </div>
+      <label className="wallpaper-slider">
+        <span><span>{t.wallpaperOpacity}</span><strong>{wallpaper.opacity}%</strong></span>
+        <input type="range" min={5} max={100} step={1} value={wallpaper.opacity} disabled={!wallpaper.hasImage} onChange={event => onChange({ opacity: Number(event.target.value) })} />
+      </label>
+      <label className="wallpaper-slider">
+        <span><span>{t.wallpaperBlur}</span><strong>{wallpaper.blur}px</strong></span>
+        <input type="range" min={0} max={20} step={1} value={wallpaper.blur} disabled={!wallpaper.hasImage} onChange={event => onChange({ blur: Number(event.target.value) })} />
+      </label>
+    </div>
+    <p className="wallpaper-hint">{t.wallpaperFormatHint}</p>
+  </section>;
 }
 
 function OverlayScrollbar({ target, className = "" }: { target: HTMLElement | null; className?: string }) {
@@ -634,10 +927,12 @@ function MonthView({ cells, cursor, today, t, tasks, expandAll, selection, gridR
   const segments = taskSegments(tasks, cells);
   const maxLane = Math.max(2, ...segments.map(item => item.lane));
   const rowHeight = expandAll ? Math.max(118, 44 + (maxLane + 1) * 25) : 128;
+  const currentWeekStart = mondayOf(today);
+  const currentWeekEnd = addDays(currentWeekStart, 6);
   return <div ref={scrollRef} className="month-board scroll-hidden" style={{ "--month-row-height": `${rowHeight}px` } as CSSProperties}>
     <div className="weekday-row">{t.weekdays.map(day => <div key={day}>{day}</div>)}</div>
     <div className="month-canvas">
-      <div className="month-grid" ref={gridRef}>{cells.map(key => { const count = tasks.filter(task => overlaps(task, key, key)).length; const hidden = Math.max(0, count - 3); return <div className={`day-cell ${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "outside"}`} key={key} data-date={key} onPointerDown={event => onSelect(event, key)}><span className={key === today ? "today-number" : "day-number"}>{parseKey(key).getUTCDate()}</span>{!expandAll && hidden > 0 && <button className="more-link" onPointerDown={event => event.stopPropagation()} onClick={() => onMore(key)}>{t.moreCount(hidden)}</button>}</div>; })}</div>
+      <div className="month-grid" ref={gridRef}>{cells.map((key, idx) => { const count = tasks.filter(task => overlaps(task, key, key)).length; const hidden = Math.max(0, count - 3); const inCurrentWeek = key >= currentWeekStart && key <= currentWeekEnd; return <div className={`day-cell ${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "outside"} ${inCurrentWeek ? "current-week" : ""}`} key={key} data-date={key} onPointerDown={event => onSelect(event, key)}><div className="day-cell-head"><span className={key === today ? "today-number" : "day-number"}>{parseKey(key).getUTCDate()}</span>{inCurrentWeek && <span className={`week-day-badge ${key === today ? "today" : ""}`}>{t.weekdays[idx % 7]}</span>}</div>{!expandAll && hidden > 0 && <button className="more-link" onPointerDown={event => event.stopPropagation()} onClick={() => onMore(key)}>{t.moreCount(hidden)}</button>}</div>; })}</div>
       <div className="event-overlay">{selection && Array.from({ length: 6 }, (_, row) => { const ws = cells[row * 7], we = cells[row * 7 + 6]; if (selection.end < ws || selection.start > we) return null; const start = Math.max(0, diffDays(ws, maxKey(selection.start, ws))); const end = Math.min(6, diffDays(ws, minKey(selection.end, we))); return <div key={row} className="selection-range" style={{ gridRow: row + 1, gridColumn: `${start + 1} / ${end + 2}` }} />; })}
         {segments.filter(segment => expandAll || segment.lane < 3).map(segment => <div key={`${segment.task.id}-${segment.row}`} className={`month-event ${segment.task.isCompleted ? "completed" : ""} ${taskStatusKey(segment.task, today) === "expired" ? "expired" : ""}`} style={{ gridRow: segment.row + 1, gridColumn: `${segment.start + 1} / ${segment.end + 2}`, "--lane": segment.lane, backgroundColor: segment.task.color } as CSSProperties} data-task-id={segment.task.id} data-dates={`${segment.task.startDate}|${segment.task.endDate}`} onPointerDown={event => onTaskDrag(event, segment.task, "move")} onContextMenu={event => onMenu(event, segment.task)} title={`${segment.task.title}${taskTime(segment.task) ? ` · ${taskTime(segment.task)}` : ""}`}><span className="resize-handle left" onPointerDown={event => onTaskDrag(event, segment.task, "start")} /><span className="event-title">{segment.task.title}{taskTime(segment.task) && <small> · {taskTime(segment.task)}</small>}</span><span className="resize-handle right" onPointerDown={event => onTaskDrag(event, segment.task, "end")} /></div>)}</div>
     </div>
