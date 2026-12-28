@@ -95,6 +95,7 @@ export default function CalendarApp() {
   const [loading, setLoading] = useState(true);
   const [testingPush, setTestingPush] = useState(false);
   const [notice, setNotice] = useState<{ message: string } | null>(null);
+  const [boardScrollEl, setBoardScrollEl] = useState<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
   const locale: Locale = settings.locale;
@@ -362,7 +363,6 @@ export default function CalendarApp() {
     let changed = false;
     let orderChanged = false;
     let dragging = false;
-    let direction: "date" | "order" | null = mode === "move" ? null : "date";
     let lastOrderTarget = "";
     let longPressOpened = false;
     const originPoint = { x: event.clientX, y: event.clientY };
@@ -378,33 +378,42 @@ export default function CalendarApp() {
         if (longPress) clearTimeout(longPress);
       }
       if (!dragging || longPressOpened) return;
-      if (!direction) direction = Math.abs(deltaY) > Math.abs(deltaX) ? "order" : "date";
-      if (direction === "order") {
-        if (isMultiDayTask(task)) return;
+      const key = dateFromPoint(moveEvent.clientX, moveEvent.clientY);
+      if (!key) return;
+
+      // Stay within the origin day cell: allow vertical intra-day reordering for single-day tasks
+      if (mode === "move" && key === originKey && !changed && !isMultiDayTask(task)) {
         const visibleDayTasks = visibleTasks(latestOrderedTasks, settings, today).filter(item => overlaps(item, originKey, originKey)).sort(sortTasks);
         const lockedCount = visibleDayTasks.filter(isMultiDayTask).length;
         const dayTasks = visibleDayTasks.filter(item => !isMultiDayTask(item));
         const currentIndex = dayTasks.findIndex(item => item.id === task.id);
         const cell = gridRef.current?.querySelector<HTMLElement>(`[data-date="${originKey}"]`);
-        if (currentIndex < 0 || !cell || dayTasks.length < 2) return;
-        const rect = cell.getBoundingClientRect();
-        const compact = window.matchMedia("(max-width: 760px)").matches;
-        const step = compact ? 23 : 25;
-        const firstCenter = compact ? 44 : 48;
-        const targetLane = Math.round((moveEvent.clientY - rect.top - firstCenter) / step);
-        const targetIndex = Math.max(0, Math.min(dayTasks.length - 1, targetLane - lockedCount));
-        const target = dayTasks[targetIndex];
-        const placeAfter = targetIndex > currentIndex;
-        const orderTarget = `${target.id}:${placeAfter}`;
-        if (target.id === task.id || orderTarget === lastOrderTarget) return;
-        latestOrderedTasks = moveTaskInOrder(latestOrderedTasks, task.id, target.id, placeAfter);
-        lastOrderTarget = orderTarget;
-        orderChanged = true;
-        setTasks(latestOrderedTasks);
+        if (currentIndex >= 0 && cell && dayTasks.length >= 2) {
+          const rect = cell.getBoundingClientRect();
+          const compact = window.matchMedia("(max-width: 760px)").matches;
+          const step = compact ? 23 : 25;
+          const firstCenter = compact ? 44 : 48;
+          const targetLane = Math.round((moveEvent.clientY - rect.top - firstCenter) / step);
+          const targetIndex = Math.max(0, Math.min(dayTasks.length - 1, targetLane - lockedCount));
+          const target = dayTasks[targetIndex];
+          const placeAfter = targetIndex > currentIndex;
+          const orderTarget = `${target.id}:${placeAfter}`;
+          if (target.id !== task.id && orderTarget !== lastOrderTarget) {
+            latestOrderedTasks = moveTaskInOrder(latestOrderedTasks, task.id, target.id, placeAfter);
+            lastOrderTarget = orderTarget;
+            orderChanged = true;
+            setTasks(latestOrderedTasks);
+          }
+        }
         return;
       }
-      const key = dateFromPoint(moveEvent.clientX, moveEvent.clientY);
-      if (!key) return;
+
+      // Crossed into another day cell (up, down, left, right) or resizing: reschedule task dates
+      if (orderChanged) {
+        latestOrderedTasks = previousTasks;
+        orderChanged = false;
+        lastOrderTarget = "";
+      }
       const delta = diffDays(originKey, key);
       let startDate = original.startDate;
       let endDate = original.endDate;
@@ -413,15 +422,15 @@ export default function CalendarApp() {
       if (mode === "end") endDate = maxKey(addDays(original.endDate, delta), original.startDate);
       latest = { startDate, endDate };
       changed = startDate !== original.startDate || endDate !== original.endDate;
-      setTasks(current => current.map(item => item.id === task.id ? { ...item, startDate, endDate } : item));
+      setTasks(previousTasks.map(item => item.id === task.id ? { ...item, startDate, endDate } : item));
     };
     const endPointer = () => {
       if (longPress) clearTimeout(longPress);
       window.removeEventListener("pointermove", movePointer); window.removeEventListener("pointerup", endPointer);
       if (longPressOpened) return;
-      if (orderChanged) saveTaskOrder(latestOrderedTasks, previousTasks);
-      else if (!changed && !dragging) setDetailTask(task);
-      else updateTask(task.id, latest);
+      if (changed) updateTask(task.id, latest);
+      else if (orderChanged) saveTaskOrder(latestOrderedTasks, previousTasks);
+      else if (!dragging) setDetailTask(task);
     };
     window.addEventListener("pointermove", movePointer); window.addEventListener("pointerup", endPointer, { once: true });
   }
@@ -451,7 +460,8 @@ export default function CalendarApp() {
             <div className="view-switch" aria-label={t.calendarView}>{(["day", "week", "month"] as ViewMode[]).map(mode => <button key={mode} className={view === mode ? "active" : ""} onClick={() => setView(mode)}>{mode === "day" ? t.viewDay : mode === "week" ? t.viewWeek : t.viewMonth}</button>)}</div>
           </div>
         </header>
-        {loading ? <div className="loading-state">{t.syncing}</div> : view === "month" ? <MonthView cells={cells} cursor={cursor} today={today} t={t} tasks={shownTasks} expandAll={settings.expandAll} selection={selection} gridRef={gridRef} onSelect={beginSelection} onTaskDrag={beginTaskDrag} onMenu={openMenu} onMore={setDayPopover} /> : view === "week" ? <WeekView focusDate={focusDate} today={today} t={t} tasks={shownTasks} onPick={setFocusDate} onEdit={setDetailTask} onCreate={key => setDraft(newDraft(key, key, tasks))} onMenu={openMenu} /> : <DayView focusDate={focusDate} today={today} locale={locale} t={t} tasks={shownTasks} onEdit={setDetailTask} onMenu={openMenu} />}
+        {loading ? <div className="loading-state">{t.syncing}</div> : view === "month" ? <MonthView cells={cells} cursor={cursor} today={today} t={t} tasks={shownTasks} expandAll={settings.expandAll} selection={selection} gridRef={gridRef} scrollRef={setBoardScrollEl} onSelect={beginSelection} onTaskDrag={beginTaskDrag} onMenu={openMenu} onMore={setDayPopover} /> : view === "week" ? <WeekView focusDate={focusDate} today={today} t={t} tasks={shownTasks} scrollRef={setBoardScrollEl} onPick={setFocusDate} onEdit={setDetailTask} onCreate={key => setDraft(newDraft(key, key, tasks))} onMenu={openMenu} /> : <DayView focusDate={focusDate} today={today} locale={locale} t={t} tasks={shownTasks} scrollRef={setBoardScrollEl} onEdit={setDetailTask} onMenu={openMenu} />}
+        {!loading && <OverlayScrollbar target={boardScrollEl} className={view === "month" ? "overlay-rail-month" : "overlay-rail-body"} />}
         <button className="overview-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("today"); }} aria-label={t.todayOverview} title={t.todayOverview}><span className="overview-icon" aria-hidden="true"><i /><i /><i /></span></button>
         <button className="tomorrow-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("tomorrow"); }} aria-label={t.tomorrowForecast} title={t.tomorrowForecast}><span className="forecast-icon" aria-hidden="true">☀</span></button>
         <button className="add-button" onClick={() => setDraft(newDraft(focusDate, focusDate, tasks))} aria-label={t.createTask}>＋</button>
@@ -476,8 +486,115 @@ export default function CalendarApp() {
   );
 }
 
+function OverlayScrollbar({ target, className = "" }: { target: HTMLElement | null; className?: string }) {
+  const railRef = useRef<HTMLDivElement>(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoveringThumbRef = useRef(false);
+  const draggingRef = useRef(false);
+  const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
+  const [scrolling, setScrolling] = useState(false);
+  const [nearEdge, setNearEdge] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!target) { setThumb(null); return; }
+
+    const measure = () => {
+      const rail = railRef.current;
+      const trackHeight = rail ? rail.clientHeight : target.clientHeight;
+      const maxScroll = target.scrollHeight - target.clientHeight;
+      if (maxScroll <= 2 || trackHeight <= 0) { setThumb(null); return; }
+      const height = Math.max(36, Math.min(trackHeight, Math.round((target.clientHeight / target.scrollHeight) * trackHeight)));
+      const top = Math.round((target.scrollTop / maxScroll) * Math.max(0, trackHeight - height));
+      setThumb({ top, height });
+    };
+
+    const scheduleHide = () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = setTimeout(() => {
+        if (!draggingRef.current && !hoveringThumbRef.current) setScrolling(false);
+      }, 850);
+    };
+
+    const onScroll = () => {
+      measure();
+      setScrolling(true);
+      scheduleHide();
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const rect = target.getBoundingClientRect();
+      setNearEdge(rect.right - event.clientX <= 16 && event.clientX <= rect.right + 4);
+    };
+
+    const onPointerLeave = () => {
+      if (!hoveringThumbRef.current) setNearEdge(false);
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(target);
+    for (const child of Array.from(target.children)) ro.observe(child);
+    target.addEventListener("scroll", onScroll, { passive: true });
+    target.addEventListener("pointermove", onPointerMove, { passive: true });
+    target.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("resize", measure);
+    return () => {
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      ro.disconnect();
+      target.removeEventListener("scroll", onScroll);
+      target.removeEventListener("pointermove", onPointerMove);
+      target.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("resize", measure);
+    };
+  }, [target]);
+
+  function beginDrag(event: ReactPointerEvent) {
+    if (!target || !thumb || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rail = railRef.current;
+    const trackHeight = rail ? rail.clientHeight : target.clientHeight;
+    const scrollableTrack = Math.max(1, trackHeight - thumb.height);
+    const maxScroll = Math.max(1, target.scrollHeight - target.clientHeight);
+    const startY = event.clientY;
+    const startTop = target.scrollTop;
+    draggingRef.current = true;
+    setDragging(true);
+    setScrolling(true);
+    const onMove = (moveEvent: PointerEvent) => {
+      target.scrollTop = startTop + ((moveEvent.clientY - startY) / scrollableTrack) * maxScroll;
+    };
+    const onUp = () => {
+      draggingRef.current = false;
+      setDragging(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = setTimeout(() => {
+        if (!hoveringThumbRef.current) setScrolling(false);
+      }, 850);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+  }
+
+  const visible = Boolean(thumb) && (scrolling || nearEdge || dragging);
+  return <div ref={railRef} className={`overlay-rail ${className}`} aria-hidden="true">
+    {thumb && <div
+      className={`overlay-thumb ${visible ? "visible" : ""} ${dragging ? "dragging" : ""}`}
+      style={{ top: thumb.top, height: thumb.height }}
+      onPointerDown={beginDrag}
+      onPointerEnter={() => { hoveringThumbRef.current = true; setNearEdge(true); }}
+      onPointerLeave={() => { hoveringThumbRef.current = false; setNearEdge(false); }}
+    />}
+  </div>;
+}
+
 function Sidebar({ cursor, today, locale, t, settings, cells, open, testingPush, onClose, onPick, onMove, onSettings, onHidden, onTestPush }: { cursor: string; today: string; locale: Locale; t: Dict; settings: CalendarSettings; cells: string[]; open: boolean; testingPush: boolean; onClose: () => void; onPick: (key: string) => void; onMove: (amount: number) => void; onSettings: (value: CalendarSettings) => void; onHidden: () => void; onTestPush: () => void }) {
-  return <><div className={`drawer-shade ${open ? "open" : ""}`} onClick={onClose} /><aside className={`sidebar ${open ? "open" : ""}`}>
+  const [sidebarEl, setSidebarEl] = useState<HTMLElement | null>(null);
+  return <><div className={`drawer-shade ${open ? "open" : ""}`} onClick={onClose} /><div className={`sidebar-shell ${open ? "open" : ""}`}><aside ref={setSidebarEl} className="sidebar scroll-hidden">
     <div className="brand-row"><img className="brand-mark" src="/calendar-logo.webp" alt="" width="48" height="48" /><span>{t.brand}</span><button className="drawer-close" onClick={onClose}>×</button></div>
     <div className="mini-heading"><span>{formatMonth(cursor, locale)}</span><div><button onClick={() => onMove(-1)}>‹</button><button onClick={() => onMove(1)}>›</button></div></div>
     <div className="mini-week">{t.miniWeekdays.map((day, idx) => <span key={`${day}-${idx}`}>{day}</span>)}</div>
@@ -498,7 +615,7 @@ function Sidebar({ cursor, today, locale, t, settings, cells, open, testingPush,
     </div>
     <p className="push-help">{t.pushHelp}</p>
     <button className="hidden-button push-test-button" onClick={onTestPush} disabled={testingPush}>{testingPush ? t.pushSending : t.pushTestButton}</button>
-  </aside></>;
+  </aside><OverlayScrollbar target={sidebarEl} /></div></>;
 }
 
 function TimePicker({ label, t, value, disabled, onChange }: { label: string; t: Dict; value: string; disabled: boolean; onChange: (value: string) => void }) {
@@ -513,25 +630,28 @@ function TimePicker({ label, t, value, disabled, onChange }: { label: string; t:
   </div>;
 }
 
-function MonthView({ cells, cursor, today, t, tasks, expandAll, selection, gridRef, onSelect, onTaskDrag, onMenu, onMore }: { cells: string[]; cursor: string; today: string; t: Dict; tasks: CalendarTask[]; expandAll: boolean; selection: { start: string; end: string } | null; gridRef: React.RefObject<HTMLDivElement | null>; onSelect: (event: ReactPointerEvent, key: string) => void; onTaskDrag: (event: ReactPointerEvent, task: CalendarTask, mode: "move" | "start" | "end") => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void; onMore: (key: string) => void }) {
+function MonthView({ cells, cursor, today, t, tasks, expandAll, selection, gridRef, scrollRef, onSelect, onTaskDrag, onMenu, onMore }: { cells: string[]; cursor: string; today: string; t: Dict; tasks: CalendarTask[]; expandAll: boolean; selection: { start: string; end: string } | null; gridRef: React.RefObject<HTMLDivElement | null>; scrollRef: (el: HTMLDivElement | null) => void; onSelect: (event: ReactPointerEvent, key: string) => void; onTaskDrag: (event: ReactPointerEvent, task: CalendarTask, mode: "move" | "start" | "end") => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void; onMore: (key: string) => void }) {
   const segments = taskSegments(tasks, cells);
   const maxLane = Math.max(2, ...segments.map(item => item.lane));
   const rowHeight = expandAll ? Math.max(118, 44 + (maxLane + 1) * 25) : 128;
-  return <><div className="weekday-row">{t.weekdays.map(day => <div key={day}>{day}</div>)}</div><div className="month-board" style={{ "--month-row-height": `${rowHeight}px` } as CSSProperties}>
-    <div className="month-grid" ref={gridRef}>{cells.map(key => { const count = tasks.filter(task => overlaps(task, key, key)).length; const hidden = Math.max(0, count - 3); return <div className={`day-cell ${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "outside"}`} key={key} data-date={key} onPointerDown={event => onSelect(event, key)}><span className={key === today ? "today-number" : "day-number"}>{parseKey(key).getUTCDate()}</span>{!expandAll && hidden > 0 && <button className="more-link" onPointerDown={event => event.stopPropagation()} onClick={() => onMore(key)}>{t.moreCount(hidden)}</button>}</div>; })}</div>
-    <div className="event-overlay">{selection && Array.from({ length: 6 }, (_, row) => { const ws = cells[row * 7], we = cells[row * 7 + 6]; if (selection.end < ws || selection.start > we) return null; const start = Math.max(0, diffDays(ws, maxKey(selection.start, ws))); const end = Math.min(6, diffDays(ws, minKey(selection.end, we))); return <div key={row} className="selection-range" style={{ gridRow: row + 1, gridColumn: `${start + 1} / ${end + 2}` }} />; })}
-      {segments.filter(segment => expandAll || segment.lane < 3).map(segment => <div key={`${segment.task.id}-${segment.row}`} className={`month-event ${segment.task.isCompleted ? "completed" : ""} ${taskStatusKey(segment.task, today) === "expired" ? "expired" : ""}`} style={{ gridRow: segment.row + 1, gridColumn: `${segment.start + 1} / ${segment.end + 2}`, "--lane": segment.lane, backgroundColor: segment.task.color } as CSSProperties} data-task-id={segment.task.id} data-dates={`${segment.task.startDate}|${segment.task.endDate}`} onPointerDown={event => onTaskDrag(event, segment.task, "move")} onContextMenu={event => onMenu(event, segment.task)} title={`${segment.task.title}${taskTime(segment.task) ? ` · ${taskTime(segment.task)}` : ""}`}><span className="resize-handle left" onPointerDown={event => onTaskDrag(event, segment.task, "start")} /><span className="event-title">{segment.task.title}{taskTime(segment.task) && <small> · {taskTime(segment.task)}</small>}</span><span className="resize-handle right" onPointerDown={event => onTaskDrag(event, segment.task, "end")} /></div>)}</div>
-  </div></>;
+  return <div ref={scrollRef} className="month-board scroll-hidden" style={{ "--month-row-height": `${rowHeight}px` } as CSSProperties}>
+    <div className="weekday-row">{t.weekdays.map(day => <div key={day}>{day}</div>)}</div>
+    <div className="month-canvas">
+      <div className="month-grid" ref={gridRef}>{cells.map(key => { const count = tasks.filter(task => overlaps(task, key, key)).length; const hidden = Math.max(0, count - 3); return <div className={`day-cell ${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "outside"}`} key={key} data-date={key} onPointerDown={event => onSelect(event, key)}><span className={key === today ? "today-number" : "day-number"}>{parseKey(key).getUTCDate()}</span>{!expandAll && hidden > 0 && <button className="more-link" onPointerDown={event => event.stopPropagation()} onClick={() => onMore(key)}>{t.moreCount(hidden)}</button>}</div>; })}</div>
+      <div className="event-overlay">{selection && Array.from({ length: 6 }, (_, row) => { const ws = cells[row * 7], we = cells[row * 7 + 6]; if (selection.end < ws || selection.start > we) return null; const start = Math.max(0, diffDays(ws, maxKey(selection.start, ws))); const end = Math.min(6, diffDays(ws, minKey(selection.end, we))); return <div key={row} className="selection-range" style={{ gridRow: row + 1, gridColumn: `${start + 1} / ${end + 2}` }} />; })}
+        {segments.filter(segment => expandAll || segment.lane < 3).map(segment => <div key={`${segment.task.id}-${segment.row}`} className={`month-event ${segment.task.isCompleted ? "completed" : ""} ${taskStatusKey(segment.task, today) === "expired" ? "expired" : ""}`} style={{ gridRow: segment.row + 1, gridColumn: `${segment.start + 1} / ${segment.end + 2}`, "--lane": segment.lane, backgroundColor: segment.task.color } as CSSProperties} data-task-id={segment.task.id} data-dates={`${segment.task.startDate}|${segment.task.endDate}`} onPointerDown={event => onTaskDrag(event, segment.task, "move")} onContextMenu={event => onMenu(event, segment.task)} title={`${segment.task.title}${taskTime(segment.task) ? ` · ${taskTime(segment.task)}` : ""}`}><span className="resize-handle left" onPointerDown={event => onTaskDrag(event, segment.task, "start")} /><span className="event-title">{segment.task.title}{taskTime(segment.task) && <small> · {taskTime(segment.task)}</small>}</span><span className="resize-handle right" onPointerDown={event => onTaskDrag(event, segment.task, "end")} /></div>)}</div>
+    </div>
+  </div>;
 }
 
-function WeekView({ focusDate, today, t, tasks, onPick, onEdit, onCreate, onMenu }: { focusDate: string; today: string; t: Dict; tasks: CalendarTask[]; onPick: (key: string) => void; onEdit: (task: CalendarTask) => void; onCreate: (key: string) => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void }) {
+function WeekView({ focusDate, today, t, tasks, scrollRef, onPick, onEdit, onCreate, onMenu }: { focusDate: string; today: string; t: Dict; tasks: CalendarTask[]; scrollRef: (el: HTMLDivElement | null) => void; onPick: (key: string) => void; onEdit: (task: CalendarTask) => void; onCreate: (key: string) => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void }) {
   const start = mondayOf(focusDate); const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
-  return <div className="week-view">{days.map((key, index) => <section className={`week-column ${key === today ? "today-column" : ""}`} key={key} onDoubleClick={() => onCreate(key)}><button className="week-date" onClick={() => onPick(key)}><span>{t.weekdays[index]}</span><strong className={key === today ? "today-number" : ""}>{parseKey(key).getUTCDate()}</strong></button><div className="week-tasks">{tasks.filter(task => overlaps(task, key, key)).sort(sortTasks).map(task => <button key={task.id} className={`week-task ${task.isCompleted ? "completed" : ""} ${taskStatusKey(task, today) === "expired" ? "expired" : ""}`} style={{ borderLeftColor: task.color }} onClick={() => onEdit(task)} onContextMenu={event => onMenu(event, task)}><span>{task.title}</span>{taskTime(task) && <small>{taskTime(task)}</small>}</button>)}</div></section>)}</div>;
+  return <div ref={scrollRef} className="week-view scroll-hidden">{days.map((key, index) => <section className={`week-column ${key === today ? "today-column" : ""}`} key={key} onDoubleClick={() => onCreate(key)}><button className="week-date" onClick={() => onPick(key)}><span>{t.weekdays[index]}</span><strong className={key === today ? "today-number" : ""}>{parseKey(key).getUTCDate()}</strong></button><div className="week-tasks">{tasks.filter(task => overlaps(task, key, key)).sort(sortTasks).map(task => <button key={task.id} className={`week-task ${task.isCompleted ? "completed" : ""} ${taskStatusKey(task, today) === "expired" ? "expired" : ""}`} style={{ borderLeftColor: task.color }} onClick={() => onEdit(task)} onContextMenu={event => onMenu(event, task)}><span>{task.title}</span>{taskTime(task) && <small>{taskTime(task)}</small>}</button>)}</div></section>)}</div>;
 }
 
-function DayView({ focusDate, today, locale, t, tasks, onEdit, onMenu }: { focusDate: string; today: string; locale: Locale; t: Dict; tasks: CalendarTask[]; onEdit: (task: CalendarTask) => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void }) {
+function DayView({ focusDate, today, locale, t, tasks, scrollRef, onEdit, onMenu }: { focusDate: string; today: string; locale: Locale; t: Dict; tasks: CalendarTask[]; scrollRef: (el: HTMLDivElement | null) => void; onEdit: (task: CalendarTask) => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void }) {
   const dayTasks = tasks.filter(task => overlaps(task, focusDate, focusDate)).sort(sortTasks);
-  return <div className="day-view"><div className="day-view-heading"><span>{focusDate === today ? t.today : t.dayTasksLabel}</span><strong>{t.taskCount(dayTasks.length)}</strong></div>{dayTasks.length ? dayTasks.map(task => <button className={`day-task ${task.isCompleted ? "completed" : ""} ${taskStatusKey(task, today) === "expired" ? "expired" : ""}`} key={task.id} onClick={() => onEdit(task)} onContextMenu={event => onMenu(event, task)}><i style={{ background: task.color }} /><div><h3>{task.title}</h3><p>{task.notes || `${formatFullDate(task.startDate, locale)} – ${formatFullDate(task.endDate, locale)}`}</p></div>{taskTime(task) && <time>{taskTime(task)}</time>}<span className="status-chip">{t.statusText[taskStatusKey(task, today)]}</span></button>) : <div className="empty-state"><div>✓</div><h2>{t.emptyDayTitle}</h2><p>{t.emptyDayHint}</p></div>}</div>;
+  return <div ref={scrollRef} className="day-view scroll-hidden"><div className="day-view-heading"><span>{focusDate === today ? t.today : t.dayTasksLabel}</span><strong>{t.taskCount(dayTasks.length)}</strong></div>{dayTasks.length ? dayTasks.map(task => <button className={`day-task ${task.isCompleted ? "completed" : ""} ${taskStatusKey(task, today) === "expired" ? "expired" : ""}`} key={task.id} onClick={() => onEdit(task)} onContextMenu={event => onMenu(event, task)}><i style={{ background: task.color }} /><div><h3>{task.title}</h3><p>{task.notes || `${formatFullDate(task.startDate, locale)} – ${formatFullDate(task.endDate, locale)}`}</p></div>{taskTime(task) && <time>{taskTime(task)}</time>}<span className="status-chip">{t.statusText[taskStatusKey(task, today)]}</span></button>) : <div className="empty-state"><div>✓</div><h2>{t.emptyDayTitle}</h2><p>{t.emptyDayHint}</p></div>}</div>;
 }
 
 function ScheduleOverviewModal({ title, date, statusDate, timeZone, locale, t, emptyTitle, tasks, onClose, onOpenTask }: { title: string; date: string; statusDate: string; timeZone: string; locale: Locale; t: Dict; emptyTitle: string; tasks: CalendarTask[]; onClose: () => void; onOpenTask: (task: CalendarTask) => void }) {
