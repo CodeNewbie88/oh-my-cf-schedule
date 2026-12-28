@@ -80,7 +80,7 @@ npx wrangler login
 - **Drag Across Cells to Create**: Drag directly across empty calendar dates to create a new single-day or multi-day task with dates pre-filled.
 - **Drag Vertically to Reorder**: Reorder multiple tasks within the same day by dragging them up or down to reflect your priority.
 - **Quick Context Actions**: Right-click (desktop) or long-press (mobile) any task to mark complete, hide/restore, edit, delete, or reactivate overdue tasks.
-- **Polished Desktop & Mobile UX**: Current-week top-right weekday badges (`Mon`–`Sun` / `周一`–`周日`) for instant orientation, sticky weekday header, macOS-style auto-hiding overlay scrollbars, Month / Week / Day views, and mobile PWA support ("Add to Home Screen").
+- **Refined v2 Rounded-Card UI & Smart Focus**: Soft floating rounded day cards with luminous today highlight, bold-outline colorful squircle icons, auto-centering on today's week upon launch and mini-calendar jumps, current-week top-right weekday badges (`Mon`–`Sun` / `周一`–`周日`), macOS-style auto-hiding overlay scrollbars, Month / Week / Day views, and mobile PWA support.
 
 ### 2. Custom Cloud-Synced Wallpaper (Full-Screen Glass & Calendar-Only)
 

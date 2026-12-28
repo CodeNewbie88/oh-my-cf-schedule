@@ -164,6 +164,7 @@ export default function CalendarApp() {
   const [wallpaperBusy, setWallpaperBusy] = useState(false);
   const [boardScrollEl, setBoardScrollEl] = useState<HTMLDivElement | null>(null);
   const wallpaperTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingScrollRef = useRef<{ date: string; behavior: ScrollBehavior } | null>({ date: today, behavior: "auto" });
   const gridRef = useRef<HTMLDivElement>(null);
 
   const locale: Locale = settings.locale;
@@ -199,6 +200,7 @@ export default function CalendarApp() {
         const serverToday = todayInTimezone(data.timeZone);
         setCursor(monthStart(serverToday));
         setFocusDate(serverToday);
+        pendingScrollRef.current = { date: serverToday, behavior: "auto" };
       }
       setTasks(data.tasks ?? []);
       const savedLocal = (() => {
@@ -256,6 +258,27 @@ export default function CalendarApp() {
   useEffect(() => () => {
     if (wallpaperTimerRef.current) clearTimeout(wallpaperTimerRef.current);
   }, []);
+
+  function scrollDateIntoView(date: string, behavior: ScrollBehavior) {
+    if (!boardScrollEl) return false;
+    const cell = gridRef.current?.querySelector<HTMLElement>(`[data-date="${date}"]`);
+    if (!cell) return false;
+    const boardRect = boardScrollEl.getBoundingClientRect();
+    const cellRect = cell.getBoundingClientRect();
+    const cellTopInBoard = cellRect.top - boardRect.top + boardScrollEl.scrollTop;
+    const targetTop = Math.max(0, cellTopInBoard - (boardScrollEl.clientHeight - cellRect.height) / 2);
+    boardScrollEl.scrollTo({ top: targetTop, behavior });
+    return true;
+  }
+
+  useEffect(() => {
+    if (loading || view !== "month" || !boardScrollEl || !pendingScrollRef.current) return;
+    const { date, behavior } = pendingScrollRef.current;
+    const raf = requestAnimationFrame(() => {
+      if (scrollDateIntoView(date, behavior)) pendingScrollRef.current = null;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [loading, view, cursor, boardScrollEl]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -467,7 +490,27 @@ export default function CalendarApp() {
     }
   }
 
-  function goToday() { setCursor(monthStart(today)); setFocusDate(today); }
+  function goToday() {
+    const targetMonth = monthStart(today);
+    setCursor(targetMonth);
+    setFocusDate(today);
+    if (view === "month" && cursor === targetMonth && scrollDateIntoView(today, "smooth")) {
+      pendingScrollRef.current = null;
+    } else {
+      pendingScrollRef.current = { date: today, behavior: "smooth" };
+    }
+  }
+  function pickMiniDate(key: string) {
+    const targetMonth = monthStart(key);
+    setFocusDate(key);
+    setCursor(targetMonth);
+    setSidebarOpen(false);
+    if (view === "month" && cursor === targetMonth && scrollDateIntoView(key, "smooth")) {
+      pendingScrollRef.current = null;
+    } else {
+      pendingScrollRef.current = { date: key, behavior: "smooth" };
+    }
+  }
   function showOverview(target: OverviewTarget) {
     setOverviewOpen(target === "today");
     setTomorrowOpen(target === "tomorrow");
@@ -568,8 +611,8 @@ export default function CalendarApp() {
         if (currentIndex >= 0 && cell && dayTasks.length >= 2) {
           const rect = cell.getBoundingClientRect();
           const compact = window.matchMedia("(max-width: 760px)").matches;
-          const step = compact ? 23 : 25;
-          const firstCenter = compact ? 47 : 54;
+          const step = compact ? 23 : 28;
+          const firstCenter = compact ? 47 : 55;
           const targetLane = Math.round((moveEvent.clientY - rect.top - firstCenter) / step);
           const targetIndex = Math.max(0, Math.min(dayTasks.length - 1, targetLane - lockedCount));
           const target = dayTasks[targetIndex];
@@ -633,7 +676,7 @@ export default function CalendarApp() {
   return (
     <main className={`app-shell ${wallpaperActive ? `has-wallpaper wallpaper-${wallpaper.scope}` : ""}`}>
       {wallpaperActive && wallpaper.scope === "full" && <div className="wallpaper-layer wallpaper-layer-full" style={wallpaperStyle} aria-hidden="true" />}
-      <Sidebar cursor={cursor} today={today} locale={locale} t={t} settings={settings} cells={cells} open={sidebarOpen} testingPush={testingPush} onClose={() => setSidebarOpen(false)} onPick={key => { setFocusDate(key); setCursor(monthStart(key)); setSidebarOpen(false); }} onMove={amount => setCursor(monthShift(cursor, amount))} onSettings={updateSettings} onHidden={() => setHiddenOpen(true)} onTestPush={testPush} />
+      <Sidebar cursor={cursor} today={today} locale={locale} t={t} settings={settings} cells={cells} open={sidebarOpen} testingPush={testingPush} onClose={() => setSidebarOpen(false)} onPick={pickMiniDate} onMove={amount => setCursor(monthShift(cursor, amount))} onSettings={updateSettings} onHidden={() => setHiddenOpen(true)} onTestPush={testPush} />
       <section className="calendar-area">
         {wallpaperActive && wallpaper.scope === "calendar" && <div className="wallpaper-layer wallpaper-layer-calendar" style={wallpaperStyle} aria-hidden="true" />}
         <header className="topbar">
@@ -650,10 +693,10 @@ export default function CalendarApp() {
               title={t.wallpaperButton}
               aria-expanded={wallpaperOpen}
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="3" />
-                <circle cx="8.5" cy="9.5" r="1.5" />
-                <path d="M21 15l-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 18" />
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="2.5" y="4" width="19" height="16" rx="3.5" fill="#DCEBFF" stroke="#172033" strokeWidth="1.75" />
+                <circle cx="8.5" cy="9.2" r="2.1" fill="#FFD43B" stroke="#172033" strokeWidth="1.4" />
+                <path d="M3.5 18.2 9.4 12.6a1.4 1.4 0 0 1 1.9 0l2.6 2.5 2.4-2.3a1.4 1.4 0 0 1 2 0L21 15.8v1.2a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3.5 18.2Z" fill="#34D399" stroke="#172033" strokeWidth="1.6" strokeLinejoin="round" />
               </svg>
             </button>
             <button type="button" className="lang-toggle" onClick={toggleLocale} aria-label={t.switchLangLabel} title={t.switchLangLabel}>{t.switchLangShort}</button>
@@ -662,9 +705,28 @@ export default function CalendarApp() {
         </header>
         {loading ? <div className="loading-state">{t.syncing}</div> : view === "month" ? <MonthView cells={cells} cursor={cursor} today={today} t={t} tasks={shownTasks} expandAll={settings.expandAll} selection={selection} gridRef={gridRef} scrollRef={setBoardScrollEl} onSelect={beginSelection} onTaskDrag={beginTaskDrag} onMenu={openMenu} onMore={setDayPopover} /> : view === "week" ? <WeekView focusDate={focusDate} today={today} t={t} tasks={shownTasks} scrollRef={setBoardScrollEl} onPick={setFocusDate} onEdit={setDetailTask} onCreate={key => setDraft(newDraft(key, key, tasks))} onMenu={openMenu} /> : <DayView focusDate={focusDate} today={today} locale={locale} t={t} tasks={shownTasks} scrollRef={setBoardScrollEl} onEdit={setDetailTask} onMenu={openMenu} />}
         {!loading && <OverlayScrollbar target={boardScrollEl} className={view === "month" ? "overlay-rail-month" : "overlay-rail-body"} />}
-        <button className="overview-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("today"); }} aria-label={t.todayOverview} title={t.todayOverview}><span className="overview-icon" aria-hidden="true"><i /><i /><i /></span></button>
-        <button className="tomorrow-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("tomorrow"); }} aria-label={t.tomorrowForecast} title={t.tomorrowForecast}><span className="forecast-icon" aria-hidden="true">☀</span></button>
-        <button className="add-button" onClick={() => setDraft(newDraft(focusDate, focusDate, tasks))} aria-label={t.createTask}>＋</button>
+        <button className="overview-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("today"); }} aria-label={t.todayOverview} title={t.todayOverview}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4" y="4.5" width="16" height="16.5" rx="3.5" fill="#FFF7E6" stroke="#172033" strokeWidth="1.8" />
+            <rect x="8.2" y="2.5" width="7.6" height="4" rx="1.6" fill="#60A5FA" stroke="#172033" strokeWidth="1.6" />
+            <path d="M7.5 11.2 9.1 12.8 11.8 9.8" stroke="#10B981" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M13.5 11.3h3.5" stroke="#172033" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="9.2" cy="16.2" r="1.3" fill="#F59E0B" stroke="#172033" strokeWidth="1.2" />
+            <path d="M12.5 16.2h4.5" stroke="#172033" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button className="tomorrow-button" onClick={() => { setOverviewNavigationTarget(null); showOverview("tomorrow"); }} aria-label={t.tomorrowForecast} title={t.tomorrowForecast}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2.5v2M18.7 5.3l-1.4 1.4M5.3 5.3l1.4 1.4M21.5 12h-2M4.5 12h-2" stroke="#F59E0B" strokeWidth="1.9" strokeLinecap="round" />
+            <circle cx="12" cy="11.2" r="4.5" fill="#FFD43B" stroke="#172033" strokeWidth="1.8" />
+            <path d="M8.5 19.5h8.2a3.1 3.1 0 0 0 .4-6.17 4.2 4.2 0 0 0-8-1.13A2.9 2.9 0 0 0 8.5 19.5Z" fill="#FFFFFF" stroke="#172033" strokeWidth="1.75" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <button className="add-button" onClick={() => setDraft(newDraft(focusDate, focusDate, tasks))} aria-label={t.createTask}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M10.4 4.5h3.2a1.4 1.4 0 0 1 1.4 1.4v3.1h3.1a1.4 1.4 0 0 1 1.4 1.4v3.2a1.4 1.4 0 0 1-1.4 1.4H15v3.1a1.4 1.4 0 0 1-1.4 1.4h-3.2A1.4 1.4 0 0 1 9 18.1V15H5.9a1.4 1.4 0 0 1-1.4-1.4v-3.2A1.4 1.4 0 0 1 5.9 9H9V5.9a1.4 1.4 0 0 1 1.4-1.4Z" fill="#FFD43B" stroke="#172033" strokeWidth="1.8" strokeLinejoin="round" />
+          </svg>
+        </button>
       </section>
 
       {wallpaperOpen && <WallpaperPopover wallpaper={wallpaper} busy={wallpaperBusy} t={t} onClose={() => setWallpaperOpen(false)} onUpload={uploadWallpaper} onChange={updateWallpaperSettings} onReset={resetWallpaper} />}
@@ -889,25 +951,62 @@ function Sidebar({ cursor, today, locale, t, settings, cells, open, testingPush,
   const [sidebarEl, setSidebarEl] = useState<HTMLElement | null>(null);
   return <><div className={`drawer-shade ${open ? "open" : ""}`} onClick={onClose} /><div className={`sidebar-shell ${open ? "open" : ""}`}><aside ref={setSidebarEl} className="sidebar scroll-hidden">
     <div className="brand-row"><img className="brand-mark" src="/calendar-logo.webp" alt="" width="48" height="48" /><span>{t.brand}</span><button className="drawer-close" onClick={onClose}>×</button></div>
-    <div className="mini-heading"><span>{formatMonth(cursor, locale)}</span><div><button onClick={() => onMove(-1)}>‹</button><button onClick={() => onMove(1)}>›</button></div></div>
-    <div className="mini-week">{t.miniWeekdays.map((day, idx) => <span key={`${day}-${idx}`}>{day}</span>)}</div>
-    <div className="mini-grid">{cells.map(key => { const date = parseKey(key); return <button key={key} onClick={() => onPick(key)} className={`${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "muted"} ${key === today ? "mini-today" : ""}`}>{date.getUTCDate()}</button>; })}</div>
-    <div className="side-divider" /><div className="panel-title">{t.displaySettings}</div>
-    <label className="setting-row"><span>{t.expandAll}</span><input type="checkbox" checked={settings.expandAll} onChange={event => onSettings({ ...settings, expandAll: event.target.checked })} /></label>
-    <label className="setting-row"><span>{t.hideCompleted}</span><input type="checkbox" checked={settings.hideCompleted} onChange={event => onSettings({ ...settings, hideCompleted: event.target.checked })} /></label>
-    <label className="setting-row"><span>{t.hideExpired}</span><input type="checkbox" checked={settings.hideExpired} onChange={event => onSettings({ ...settings, hideExpired: event.target.checked })} /></label>
-    <button className="hidden-button" onClick={onHidden}>{t.showHiddenTasks}</button>
-    <div className="side-divider" /><div className="panel-title push-panel-title"><span>{t.pushSettings}</span><small>{t.clock24h}</small></div>
+
+    <div className="side-card mini-card">
+      <div className="mini-heading"><span>{formatMonth(cursor, locale)}</span><div><button onClick={() => onMove(-1)} aria-label={t.prev}>‹</button><button onClick={() => onMove(1)} aria-label={t.next}>›</button></div></div>
+      <div className="mini-week">{t.miniWeekdays.map((day, idx) => <span key={`${day}-${idx}`}>{day}</span>)}</div>
+      <div className="mini-grid">{cells.map(key => { const date = parseKey(key); return <button key={key} onClick={() => onPick(key)} className={`${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "muted"} ${key === today ? "mini-today" : ""}`}>{date.getUTCDate()}</button>; })}</div>
+    </div>
+
+    <div className="side-section-label">{t.displaySettings}</div>
+    <div className="side-card display-card">
+      <label className="setting-row"><span>{t.expandAll}</span><span className="push-switch compact"><input type="checkbox" checked={settings.expandAll} onChange={event => onSettings({ ...settings, expandAll: event.target.checked })} /><i /></span></label>
+      <label className="setting-row"><span>{t.hideCompleted}</span><span className="push-switch compact"><input type="checkbox" checked={settings.hideCompleted} onChange={event => onSettings({ ...settings, hideCompleted: event.target.checked })} /><i /></span></label>
+      <label className="setting-row"><span>{t.hideExpired}</span><span className="push-switch compact"><input type="checkbox" checked={settings.hideExpired} onChange={event => onSettings({ ...settings, hideExpired: event.target.checked })} /><i /></span></label>
+      <button className="hidden-button" onClick={onHidden}>{t.showHiddenTasks}</button>
+    </div>
+
+    <div className="side-section-label push-panel-title"><span>{t.pushSettings}</span><small>{t.clock24h}</small></div>
     <div className={`push-setting-card ${settings.dailyPushEnabled ? "enabled" : ""}`}>
-      <div className="push-card-head"><span><strong>{t.dailyPushTitle}</strong><small>{t.dailyPushSubtitle}</small></span><label className="push-switch" aria-label={t.dailyPushTitle}><input type="checkbox" checked={settings.dailyPushEnabled} onChange={event => onSettings({ ...settings, dailyPushEnabled: event.target.checked })} /><i /></label></div>
+      <div className="push-card-head">
+        <span className="push-card-title-group">
+          <span className="squircle-icon squircle-blue" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+              <path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A5.6 5.6 0 0 1 17.6 10.5c0 3.7 1.1 5.2 2 6.1a.9.9 0 0 1-.64 1.54H5.04a.9.9 0 0 1-.64-1.54c.9-.9 2-2.4 2-6.1A5.6 5.6 0 0 1 10.5 5.1v-.6A1.5 1.5 0 0 1 12 3Z" fill="#FFD147" stroke="#172033" strokeWidth="1.85" strokeLinejoin="round" />
+              <path d="M6.2 16.4h11.6" stroke="#F59E0B" strokeWidth="1.6" strokeLinecap="round" />
+              <path d="M9.6 18.2a2.4 2.4 0 0 0 4.8 0" fill="#92400E" stroke="#172033" strokeWidth="1.75" strokeLinecap="round" />
+            </svg>
+          </span>
+          <span className="push-card-copy"><strong>{t.dailyPushTitle}</strong><small>{t.dailyPushSubtitle}</small></span>
+        </span>
+        <label className="push-switch" aria-label={t.dailyPushTitle}><input type="checkbox" checked={settings.dailyPushEnabled} onChange={event => onSettings({ ...settings, dailyPushEnabled: event.target.checked })} /><i /></label>
+      </div>
       <TimePicker label={t.dailyPushTimeLabel} t={t} value={settings.dailyPushTime} disabled={!settings.dailyPushEnabled} onChange={value => onSettings({ ...settings, dailyPushTime: value })} />
     </div>
     <div className={`push-setting-card ${settings.tomorrowPushEnabled ? "enabled" : ""}`}>
-      <div className="push-card-head"><span><strong>{t.tomorrowPushTitle}</strong><small>{t.tomorrowPushSubtitle}</small></span><label className="push-switch" aria-label={t.tomorrowPushTitle}><input type="checkbox" checked={settings.tomorrowPushEnabled} onChange={event => onSettings({ ...settings, tomorrowPushEnabled: event.target.checked })} /><i /></label></div>
+      <div className="push-card-head">
+        <span className="push-card-title-group">
+          <span className="squircle-icon squircle-sky" aria-hidden="true">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.4v2M18.6 5.2l-1.4 1.4M5.4 5.2l1.4 1.4M21.2 11.4h-2M4.8 11.4h-2" stroke="#FFE066" strokeWidth="1.9" strokeLinecap="round" />
+              <circle cx="12" cy="11" r="4.4" fill="#FFD43B" stroke="#172033" strokeWidth="1.8" />
+              <path d="M8.4 19.6h8.3a3 3 0 0 0 .4-5.97 4.1 4.1 0 0 0-7.8-1.1A2.8 2.8 0 0 0 8.4 19.6Z" fill="#FFFFFF" stroke="#172033" strokeWidth="1.75" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="push-card-copy"><strong>{t.tomorrowPushTitle}</strong><small>{t.tomorrowPushSubtitle}</small></span>
+        </span>
+        <label className="push-switch" aria-label={t.tomorrowPushTitle}><input type="checkbox" checked={settings.tomorrowPushEnabled} onChange={event => onSettings({ ...settings, tomorrowPushEnabled: event.target.checked })} /><i /></label>
+      </div>
       <TimePicker label={t.tomorrowPushTimeLabel} t={t} value={settings.tomorrowPushTime} disabled={!settings.tomorrowPushEnabled} onChange={value => onSettings({ ...settings, tomorrowPushTime: value })} />
     </div>
     <p className="push-help">{t.pushHelp}</p>
-    <button className="hidden-button push-test-button" onClick={onTestPush} disabled={testingPush}>{testingPush ? t.pushSending : t.pushTestButton}</button>
+    <button className="hidden-button push-test-button" onClick={onTestPush} disabled={testingPush}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M21.2 3.4 3.5 10.4a.8.8 0 0 0 .1 1.5l6.5 2 2 6.5a.8.8 0 0 0 1.5.1l7-17.7a.5.5 0 0 0-.6-.6Z" fill="#74B9FF" stroke="#172033" strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M10.1 13.9 21 3.6" stroke="#172033" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+      <span>{testingPush ? t.pushSending : t.pushTestButton}</span>
+    </button>
   </aside><OverlayScrollbar target={sidebarEl} /></div></>;
 }
 
@@ -926,12 +1025,12 @@ function TimePicker({ label, t, value, disabled, onChange }: { label: string; t:
 function MonthView({ cells, cursor, today, t, tasks, expandAll, selection, gridRef, scrollRef, onSelect, onTaskDrag, onMenu, onMore }: { cells: string[]; cursor: string; today: string; t: Dict; tasks: CalendarTask[]; expandAll: boolean; selection: { start: string; end: string } | null; gridRef: React.RefObject<HTMLDivElement | null>; scrollRef: (el: HTMLDivElement | null) => void; onSelect: (event: ReactPointerEvent, key: string) => void; onTaskDrag: (event: ReactPointerEvent, task: CalendarTask, mode: "move" | "start" | "end") => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void; onMore: (key: string) => void }) {
   const segments = taskSegments(tasks, cells);
   const maxLane = Math.max(2, ...segments.map(item => item.lane));
-  const rowHeight = expandAll ? Math.max(124, 50 + (maxLane + 1) * 25) : 136;
+  const rowHeight = expandAll ? Math.max(132, 52 + (maxLane + 1) * 28) : 146;
   const currentWeekStart = mondayOf(today);
   const currentWeekEnd = addDays(currentWeekStart, 6);
   return <><div className="weekday-row">{t.weekdays.map(day => <div key={day}>{day}</div>)}</div><div ref={scrollRef} className="month-board scroll-hidden" style={{ "--month-row-height": `${rowHeight}px` } as CSSProperties}>
     <div className="month-canvas">
-      <div className="month-grid" ref={gridRef}>{cells.map((key, idx) => { const count = tasks.filter(task => overlaps(task, key, key)).length; const hidden = Math.max(0, count - 3); const inCurrentWeek = key >= currentWeekStart && key <= currentWeekEnd; return <div className={`day-cell ${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "outside"} ${inCurrentWeek ? "current-week" : ""}`} key={key} data-date={key} onPointerDown={event => onSelect(event, key)}><div className="day-cell-head"><span className={key === today ? "today-number" : "day-number"}>{parseKey(key).getUTCDate()}</span>{inCurrentWeek && <span className={`week-day-badge ${key === today ? "today" : ""}`}>{t.weekdays[idx % 7]}</span>}</div>{!expandAll && hidden > 0 && <button className="more-link" onPointerDown={event => event.stopPropagation()} onClick={() => onMore(key)}>{t.moreCount(hidden)}</button>}</div>; })}</div>
+      <div className="month-grid" ref={gridRef}>{cells.map((key, idx) => { const count = tasks.filter(task => overlaps(task, key, key)).length; const hidden = Math.max(0, count - 3); const inCurrentWeek = key >= currentWeekStart && key <= currentWeekEnd; const isToday = key === today; return <div className={`day-cell ${key.slice(0, 7) === cursor.slice(0, 7) ? "" : "outside"} ${inCurrentWeek ? "current-week" : ""} ${isToday ? "is-today" : ""}`} key={key} data-date={key} onPointerDown={event => onSelect(event, key)}><div className="day-cell-head"><span className={isToday ? "today-number" : "day-number"}>{parseKey(key).getUTCDate()}</span>{inCurrentWeek && <span className={`week-day-badge ${isToday ? "today" : ""}`}>{t.weekdays[idx % 7]}</span>}</div>{!expandAll && hidden > 0 && <button className="more-link" onPointerDown={event => event.stopPropagation()} onClick={() => onMore(key)}>{t.moreCount(hidden)}</button>}</div>; })}</div>
       <div className="event-overlay">{selection && Array.from({ length: 6 }, (_, row) => { const ws = cells[row * 7], we = cells[row * 7 + 6]; if (selection.end < ws || selection.start > we) return null; const start = Math.max(0, diffDays(ws, maxKey(selection.start, ws))); const end = Math.min(6, diffDays(ws, minKey(selection.end, we))); return <div key={row} className="selection-range" style={{ gridRow: row + 1, gridColumn: `${start + 1} / ${end + 2}` }} />; })}
         {segments.filter(segment => expandAll || segment.lane < 3).map(segment => <div key={`${segment.task.id}-${segment.row}`} className={`month-event ${segment.task.isCompleted ? "completed" : ""} ${taskStatusKey(segment.task, today) === "expired" ? "expired" : ""}`} style={{ gridRow: segment.row + 1, gridColumn: `${segment.start + 1} / ${segment.end + 2}`, "--lane": segment.lane, backgroundColor: segment.task.color } as CSSProperties} data-task-id={segment.task.id} data-dates={`${segment.task.startDate}|${segment.task.endDate}`} onPointerDown={event => onTaskDrag(event, segment.task, "move")} onContextMenu={event => onMenu(event, segment.task)} title={`${segment.task.title}${taskTime(segment.task) ? ` · ${taskTime(segment.task)}` : ""}`}><span className="resize-handle left" onPointerDown={event => onTaskDrag(event, segment.task, "start")} /><span className="event-title">{segment.task.title}{taskTime(segment.task) && <small> · {taskTime(segment.task)}</small>}</span><span className="resize-handle right" onPointerDown={event => onTaskDrag(event, segment.task, "end")} /></div>)}</div>
     </div>
