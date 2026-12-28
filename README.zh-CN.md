@@ -1,3 +1,5 @@
+![oh-my-cf-schedule Banner](./docs/images/banner-zh.png)
+
 # oh-my-cf-schedule
 
 [English](./README.md) | **简体中文**
