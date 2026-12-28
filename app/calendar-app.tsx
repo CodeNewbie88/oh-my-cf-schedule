@@ -569,7 +569,7 @@ export default function CalendarApp() {
           const rect = cell.getBoundingClientRect();
           const compact = window.matchMedia("(max-width: 760px)").matches;
           const step = compact ? 23 : 25;
-          const firstCenter = compact ? 44 : 48;
+          const firstCenter = compact ? 47 : 54;
           const targetLane = Math.round((moveEvent.clientY - rect.top - firstCenter) / step);
           const targetIndex = Math.max(0, Math.min(dayTasks.length - 1, targetLane - lockedCount));
           const target = dayTasks[targetIndex];
@@ -926,7 +926,7 @@ function TimePicker({ label, t, value, disabled, onChange }: { label: string; t:
 function MonthView({ cells, cursor, today, t, tasks, expandAll, selection, gridRef, scrollRef, onSelect, onTaskDrag, onMenu, onMore }: { cells: string[]; cursor: string; today: string; t: Dict; tasks: CalendarTask[]; expandAll: boolean; selection: { start: string; end: string } | null; gridRef: React.RefObject<HTMLDivElement | null>; scrollRef: (el: HTMLDivElement | null) => void; onSelect: (event: ReactPointerEvent, key: string) => void; onTaskDrag: (event: ReactPointerEvent, task: CalendarTask, mode: "move" | "start" | "end") => void; onMenu: (event: React.MouseEvent, task: CalendarTask) => void; onMore: (key: string) => void }) {
   const segments = taskSegments(tasks, cells);
   const maxLane = Math.max(2, ...segments.map(item => item.lane));
-  const rowHeight = expandAll ? Math.max(118, 44 + (maxLane + 1) * 25) : 128;
+  const rowHeight = expandAll ? Math.max(124, 50 + (maxLane + 1) * 25) : 136;
   const currentWeekStart = mondayOf(today);
   const currentWeekEnd = addDays(currentWeekStart, 6);
   return <><div className="weekday-row">{t.weekdays.map(day => <div key={day}>{day}</div>)}</div><div ref={scrollRef} className="month-board scroll-hidden" style={{ "--month-row-height": `${rowHeight}px` } as CSSProperties}>

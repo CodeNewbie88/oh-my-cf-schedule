@@ -86,7 +86,7 @@ button { color: inherit; }
 .month-canvas { position: relative; flex: 1 0 auto; min-height: 0; display: grid; }
 .month-grid, .event-overlay { min-height: 100%; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: repeat(6, minmax(var(--month-row-height), 1fr)); }
 .event-overlay { position: absolute; inset: 0; pointer-events: none; }
-.day-cell { min-width: 0; padding: 9px 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
+.day-cell { min-width: 0; padding: 8px 10px 9px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; }
 .day-cell:nth-child(7n) { border-right: 0; }
 .day-cell-head { height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .day-number, .today-number { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: 50%; font-size: 14px; }
@@ -109,7 +109,7 @@ button { color: inherit; }
 .drawer-shade { display: none; }
 .loading-state { flex: 1; display: grid; place-items: center; color: var(--muted); }
 .selection-range { align-self: stretch; margin: 4px 2px; border: 2px solid #3f6ff588; border-radius: 8px; background: #3f6ff51c; pointer-events: none; }
-.month-event { z-index: 2; align-self: start; min-width: 0; height: 22px; margin: calc(37px + var(--lane) * 25px) 3px 0; padding: 0 7px; display: flex; align-items: center; border-radius: 4px; color: #fff; box-shadow: 0 1px 2px #1325521a; font-size: 12px; font-weight: 650; line-height: 22px; cursor: grab; pointer-events: auto; user-select: none; touch-action: none; overflow: hidden; }
+.month-event { z-index: 2; align-self: start; min-width: 0; height: 22px; margin: calc(43px + var(--lane) * 25px) 3px 0; padding: 0 7px; display: flex; align-items: center; border-radius: 4px; color: #fff; box-shadow: 0 1px 2px #1325521a; font-size: 12px; font-weight: 650; line-height: 22px; cursor: grab; pointer-events: auto; user-select: none; touch-action: none; overflow: hidden; }
 .month-event:active { cursor: grabbing; }
 .event-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-title small { font-size: 10px; font-weight: 500; opacity: .9; }
@@ -120,7 +120,7 @@ button { color: inherit; }
 .month-event:hover .resize-handle { opacity: 1; }
 .resize-handle.left { margin-left: -6px; border-left: 2px solid #ffffffb0; }
 .resize-handle.right { margin-right: -6px; border-right: 2px solid #ffffffb0; }
-.more-link { position: relative; z-index: 5; margin-top: 76px; border: 0; background: transparent; color: #657085; font-size: 11px; cursor: pointer; pointer-events: auto; }
+.more-link { position: relative; z-index: 5; margin-top: 82px; border: 0; background: transparent; color: #657085; font-size: 11px; cursor: pointer; pointer-events: auto; }
 
 .modal-backdrop { position: fixed; z-index: 50; inset: 0; height: 100dvh; display: grid; place-items: center; overflow-y: auto; overscroll-behavior: contain; padding: 20px; background: #14213d5c; backdrop-filter: blur(3px); }
 .task-modal, .small-modal { width: min(560px, 100%); max-height: calc(100vh - 36px); max-height: calc(100dvh - 36px); overflow: auto; padding: 24px; border: 1px solid #e6e9ef; border-radius: 18px; background: #fff; box-shadow: 0 24px 70px #17213c38; }
@@ -292,9 +292,9 @@ button { color: inherit; }
   .overview-button, .tomorrow-button { width: 48px; height: 48px; right: 18px; }
   .overview-button { bottom: 138px; }
   .tomorrow-button { bottom: 78px; }
-  .month-event { height: 20px; margin-top: calc(34px + var(--lane) * 23px); padding: 0 3px; font-size: 9px; line-height: 20px; }
+  .month-event { height: 20px; margin-top: calc(37px + var(--lane) * 23px); padding: 0 3px; font-size: 9px; line-height: 20px; }
   .event-title small { display: none; }
-  .more-link { margin-top: 70px; padding: 0; font-size: 9px; }
+  .more-link { margin-top: 74px; padding: 0; font-size: 9px; }
   .task-modal, .small-modal { padding: 19px; border-radius: 15px; }
   .overview-backdrop { align-items: end; padding: 0; }
   .overview-modal { width: 100%; max-height: 82dvh; padding: 20px 16px max(18px, env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
