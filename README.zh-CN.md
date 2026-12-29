@@ -107,7 +107,7 @@ npx wrangler login
 
 ## 更多真实界面截图
 
-### 全屏毛玻璃壁纸效果（35% 不透明度 · 云端同步）
+### 全屏毛玻璃壁纸效果（云端同步）
 
 ![全屏毛玻璃壁纸效果预览](./docs/images/preview-wallpaper-zh.jpg)
 
