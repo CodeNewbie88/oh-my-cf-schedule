@@ -107,7 +107,7 @@ npx wrangler login
 
 ## More Screenshots
 
-### Full-Screen Frosted-Glass Wallpaper (35% Opacity · Cloud Synced)
+### Full-Screen Frosted-Glass Wallpaper (Cloud Synced)
 
 ![Full-Screen Frosted-Glass Wallpaper Preview](./docs/images/preview-wallpaper-en.jpg)
 
