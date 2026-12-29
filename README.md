@@ -107,6 +107,10 @@ npx wrangler login
 
 ## More Screenshots
 
+### Full-Screen Frosted-Glass Wallpaper (35% Opacity · Cloud Synced)
+
+![Full-Screen Frosted-Glass Wallpaper Preview](./docs/images/preview-wallpaper-en.jpg)
+
 ### Today Overview Modal (Direct Target When Tapping Bark Notifications)
 
 ![Today Overview Modal Preview](./docs/images/preview-overview-zh.png)
